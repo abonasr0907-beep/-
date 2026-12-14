@@ -130,11 +130,17 @@ def is_property_archived(prop):
             pass
     return False
 
+def is_property_draft(prop):
+    return str(prop.get("status", "")).strip().lower() in {"draft", "مسودة"}
+
 @app.get("/api/properties")
 async def get_properties_api():
     all_props = load_properties()
     # Filter active only
-    active_props = [p for p in all_props if not is_property_archived(p)]
+    active_props = [
+        p for p in all_props
+        if not is_property_archived(p) and not is_property_draft(p)
+    ]
     return active_props
 
 @app.get("/api/properties/all")
@@ -153,7 +159,7 @@ async def get_archived_properties_api():
 @app.get("/api/properties/{id}")
 async def get_single_property_api(id: str):
     prop = get_property(id)
-    if not prop:
+    if not prop or is_property_draft(prop):
         return JSONResponse(status_code=404, content={"error": "Property not found", "id": id})
     return prop
 

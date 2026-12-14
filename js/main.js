@@ -8,12 +8,6 @@ const PROPERTY_TYPE_MAP = {
     'أرض سكنية': 'land', 'land': 'land', 'lands': 'land', 'سكني': 'land'
 };
 
-const DEFAULT_IMAGES = {
-    'farm': 'images/cat-farms.jpg',
-    'resthouse': 'images/cat-rest.jpg',
-    'land': 'images/cat-lands.jpg'
-};
-
 const TYPE_LABELS_AR = {
     'farm': 'مزرعة',
     'resthouse': 'استراحة',
@@ -25,23 +19,22 @@ function normalizePropertyType(type) {
     return PROPERTY_TYPE_MAP[t] || 'land';
 }
 
-function getDefaultImage(type) {
-    return DEFAULT_IMAGES[normalizePropertyType(type)] || 'images/farms-bg.jpg';
-}
-
 function getPropertyCategory(type) {
     return TYPE_LABELS_AR[normalizePropertyType(type)] || 'عقار';
 }
 
-function formatPropertyPrice(price) {
+function formatPropertyPrice(price, priceText, priceOnRequest = false) {
+    const text = String(priceText || '').trim();
+    if (priceOnRequest || ['على السوم', 'حسب السوم', 'على سوم'].includes(text)) return 'على السوم';
     const num = Number(price) || 0;
-    return num > 0 ? `${num.toLocaleString('en-US')} SAR` : 'Contact for Price';
+    if (num > 0) return `${num.toLocaleString('en-US')} SAR`;
+    return text || 'Contact for Price';
 }
 
 function getPropertyImages(p) {
     const photos = p.photo_urls || p.photos || p.images || [];
     const validPhotos = photos.filter(url => url && (url.startsWith('http') || url.startsWith('images/')));
-    return validPhotos.length > 0 ? validPhotos : [getDefaultImage(p.type)];
+    return validPhotos;
 }
 
 function normalizeFeatures(features) {
@@ -148,7 +141,10 @@ async function loadOffers(defaultFilter = 'all') {
     }
 
     const seen = new Set();
-    OFFERS = rawProperties.map(p => {
+    OFFERS = rawProperties.filter(p => {
+        const status = String(p && p.status || '').trim().toLowerCase();
+        return p && typeof p === 'object' && status !== 'draft' && status !== 'مسودة';
+    }).map(p => {
         const typeVal = normalizePropertyType(p.type);
         const catVal = getPropertyCategory(p.type);
         const photoUrls = getPropertyImages(p);
@@ -162,7 +158,7 @@ async function loadOffers(defaultFilter = 'all') {
             area: p.location || p.area || 'الخرج',
             size_sqm: Number(p.size_sqm || p.size || p.area || 0),
             price: Number(p.price || 0),
-            price_text: formatPropertyPrice(p.price),
+            price_text: formatPropertyPrice(p.price, p.price_text, p.price_on_request),
             description: p.description || '',
             features: feats,
             images: photoUrls,
@@ -204,7 +200,7 @@ async function handlePropertyQueryParam() {
                 console.log('Fetched single property API response for', targetId, p);
                 const typeVal = (p.type === 'مزرعة' || p.type === 'farm' || p.type === 'farms') ? 'farm' : ((p.type === 'استراحة' || p.type === 'resthouse' || p.type === 'resthouses') ? 'resthouse' : 'land');
                 const catVal = typeVal === 'farm' ? 'مزرعة' : (typeVal === 'resthouse' ? 'استراحة' : 'أرض سكنية');
-                const photoUrl = (p.photo_urls && p.photo_urls.length > 0) ? p.photo_urls[0] : (typeVal === 'farm' ? 'images/cat-farms.jpg' : (typeVal === 'resthouse' ? 'images/cat-rest.jpg' : 'images/cat-lands.jpg'));
+                const propertyImages = getPropertyImages(p);
 
                 let feats = [];
                 if (Array.isArray(p.features)) {
@@ -221,10 +217,10 @@ async function handlePropertyQueryParam() {
                     area: p.location || p.area || 'الخرج',
                     size_sqm: Number(p.size_sqm || p.size || p.area || 0),
                     price: Number(p.price || 0),
-                    price_text: p.price ? `${Number(p.price).toLocaleString('en-US')} SAR` : (p.price_text || 'Contact for Price'),
+                    price_text: formatPropertyPrice(p.price, p.price_text, p.price_on_request),
                     description: p.description || '',
                     features: feats,
-                    images: [photoUrl],
+                    images: propertyImages,
                     map_link: p.map_link,
                     featured: p.is_vip || false
                 };
@@ -1048,7 +1044,14 @@ function initHeaderScroll() {
 
 function renderImageGallery(container, images, title) {
     if (!images || images.length === 0) {
-        images = ['images/farms-bg.jpg'];
+        container.innerHTML += `
+            <div class="image-gallery" role="img" aria-label="لا تتوفر صور لهذا العرض">
+                <div class="gallery-main" style="display: grid; place-items: center; color: #fff;">
+                    لا تتوفر صور لهذا العرض
+                </div>
+            </div>
+        `;
+        return;
     }
 
     let currentIndex = 0;

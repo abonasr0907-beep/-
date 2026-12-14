@@ -48,7 +48,7 @@ class PropertyComparison {
                 <div class="compare-items">
                     ${this.selectedProperties.map(p => `
                         <div class="compare-item">
-                            <img src="${(p.images && p.images[0]) ? p.images[0] : 'images/farms-bg.jpg'}" alt="${p.title || ''}">
+                            ${(p.images && p.images[0]) ? `<img src="${p.images[0]}" alt="${p.title || ''}">` : '<span aria-label="لا تتوفر صور العرض">لا توجد صور</span>'}
                             <span>${(p.title || '').substring(0, 20)}...</span>
                             <button onclick="propertyComparison.removeFromCompare('${p.id}')">×</button>
                         </div>
@@ -85,7 +85,7 @@ class PropertyComparison {
                                 <th>المعيار</th>
                                 ${props.map(p => `
                                     <th>
-                                        <img src="${(p.images && p.images[0]) ? p.images[0] : 'images/farms-bg.jpg'}" alt="${p.title || ''}">
+                                        ${(p.images && p.images[0]) ? `<img src="${p.images[0]}" alt="${p.title || ''}">` : '<span aria-label="لا تتوفر صور العرض">لا توجد صور</span>'}
                                         <div>${p.title || ''}</div>
                                     </th>
                                 `).join('')}
