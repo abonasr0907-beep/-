@@ -94,39 +94,16 @@ function getShortUrl(offerId) {
 
 async function loadOffers(defaultFilter = 'all') {
     let rawProperties = [];
-    let loadFailed = false;
 
     try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
-        const response = await fetch(`${API_BASE_URL}/api/properties`, {
-            cache: 'no-store',
-            signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-        if (response.ok) {
-            const data = await response.json();
-            rawProperties = Array.isArray(data) ? data : (data.properties || []);
-        } else {
-            throw new Error(`HTTP ${response.status}`);
-        }
-    } catch (apiError) {
-        console.warn('تعذر الجلب من API الحي، محاولة الجلب المحلي:', apiError);
-        try {
-            const res = await fetch('data/properties.json', { cache: 'no-store' });
-            if (res.ok) {
-                const data = await res.json();
-                const propsArr = Array.isArray(data.properties) ? data.properties : (Array.isArray(data) ? data : []);
-                rawProperties.push(...propsArr);
-            }
-        } catch (e) {
-            console.warn('تعذر قراءة data/properties.json:', e);
-        }
-
-        if (rawProperties.length === 0) loadFailed = true;
-    }
-
-    if (loadFailed) {
+        const response = await fetch('data/properties.json', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        rawProperties = Array.isArray(data)
+            ? data
+            : (Array.isArray(data.properties) ? data.properties : []);
+    } catch (error) {
+        console.warn('تعذر قراءة data/properties.json:', error);
         const grid = document.getElementById('offers-grid');
         if (grid) {
             grid.innerHTML = `
