@@ -106,7 +106,7 @@ class PropertyRecommender {
             <div class="recommendation-grid">
                 ${recommendations.map(p => `
                     <div class="recommendation-card">
-                        <img src="${(p.images && p.images[0]) ? p.images[0] : 'images/farms-bg.jpg'}" alt="${p.title || ''}">
+                        ${(p.images && p.images[0]) ? `<img src="${p.images[0]}" alt="${p.title || ''}">` : '<div role="img" aria-label="لا تتوفر صور العرض">لا توجد صور لهذا العرض</div>'}
                         <div class="rec-info">
                             <h5>${p.title || ''}</h5>
                             <p class="rec-price">${p.price_text || ''}</p>

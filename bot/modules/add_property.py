@@ -7,8 +7,9 @@ from telegram.ext import (
 from bot.config import LOCATIONS
 from bot.database import load_properties, save_properties
 from utils.helpers import format_number, generate_property_link
-from utils.validators import validate_price
-from utils.price_utils import parse_price_input, format_price_ar, format_price_en
+from utils.price_utils import (
+    format_price_ar, format_price_en, is_price_on_request, parse_price_input,
+)
 
 # Conversation States (8 steps)
 (
@@ -23,6 +24,10 @@ from utils.price_utils import parse_price_input, format_price_ar, format_price_e
 ) = range(8)
 
 CANCEL_BUTTON = [InlineKeyboardButton("❌ إلغاء", callback_data="action_cancel")]
+PHOTO_LIMITS = {"land": 6, "resthouse": 25, "farm": 25}
+
+def get_photo_limit(prop_type):
+    return PHOTO_LIMITS.get(prop_type, PHOTO_LIMITS["land"])
 
 def get_area_ranges(prop_type):
     if prop_type == "land":
@@ -223,9 +228,14 @@ async def render_feature_step(query, context):
     steps = get_feature_steps(prop_type, features)
 
     if step >= len(steps):
-        reply_markup = InlineKeyboardMarkup([CANCEL_BUTTON])
+        reply_markup = InlineKeyboardMarkup([
+            [InlineKeyboardButton("💬 على السوم", callback_data="price_on_request")],
+            CANCEL_BUTTON
+        ])
         await query.edit_message_text(
-            "💰 *الخطوة 6: أدخل السعر بالريال*\n\n(مثال: 425000)",
+            "💰 *الخطوة 6: أدخل السعر بالريال*\n\n"
+            "(مثال: 425000 أو 650 ألف أو 1.5 مليون)\n"
+            "أو اختر «على السوم».",
             reply_markup=reply_markup,
             parse_mode="Markdown"
         )
@@ -262,42 +272,91 @@ async def handle_feature_callback(update: Update, context: ContextTypes.DEFAULT_
 
 async def handle_price_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
     raw_text = update.message.text or ""
-    price = parse_price_input(raw_text) or validate_price(raw_text)
+    if is_price_on_request(raw_text):
+        return await save_on_request_price(update, context)
+
+    price = parse_price_input(raw_text)
     if not price or price <= 0:
         reply_markup = InlineKeyboardMarkup([CANCEL_BUTTON])
-        await update.message.reply_text("❌ سعر غير صحيح. الرجاء إدخال رقم موجب (مثال: 425000 أو ٤٢٥٠٠٠):", reply_markup=reply_markup)
+        await update.message.reply_text(
+            "❌ سعر غير واضح. أدخل مبلغاً موجباً مثل 425000 أو ٤٢٥٠٠٠ أو 650 ألف، "
+            "أو اختر «على السوم».",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("💬 على السوم", callback_data="price_on_request")],
+                CANCEL_BUTTON
+            ])
+        )
         return ENTERING_PRICE
 
     context.user_data["property"]["price"] = price
+    context.user_data["property"]["price_on_request"] = False
+    context.user_data["property"]["price_text"] = None
     price_ar = format_price_ar(price)
     price_en = format_price_en(price)
 
+    limit = get_photo_limit(context.user_data["property"].get("type"))
     reply_markup = InlineKeyboardMarkup([CANCEL_BUTTON])
     await update.message.reply_text(
         f"✅ تم تحديد السعر:\n"
         f"• بالعربية: {price_ar}\n"
         f"• بالإنجليزية: {price_en}\n\n"
-        f"📸 *الخطوة 7: قم برفع صور العقار (1 - 5 صور)*\n\nأرسل الصور واحدة تلو الأخرى، ثم أرسل كلمة *تم* أو *انتهاء* أو اكتب /done عند الانتهاء.",
+        f"📸 *الخطوة 7: قم برفع صور العقار (1 - {limit} صورة)*\n\n"
+        "أرسل الصور واحدة تلو الأخرى، ثم أرسل كلمة *تم* أو *انتهاء* أو اكتب /done عند الانتهاء.",
         reply_markup=reply_markup,
         parse_mode="Markdown"
     )
     return UPLOADING_PHOTOS
 
+async def handle_price_on_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    return await save_on_request_price(update, context)
+
+async def save_on_request_price(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    prop = context.user_data["property"]
+    prop["price"] = None
+    prop["price_on_request"] = True
+    prop["price_text"] = "على السوم"
+    limit = get_photo_limit(prop.get("type"))
+    reply_markup = InlineKeyboardMarkup([CANCEL_BUTTON])
+    text = (
+        "✅ تم تحديد السعر: على السوم\n\n"
+        f"📸 *الخطوة 7: قم برفع صور العقار (1 - {limit} صورة)*\n\n"
+        "أرسل الصور واحدة تلو الأخرى، ثم أرسل كلمة *تم* أو *انتهاء* أو اكتب /done عند الانتهاء."
+    )
+    if update.callback_query:
+        await update.callback_query.edit_message_text(
+            text, reply_markup=reply_markup, parse_mode="Markdown"
+        )
+    else:
+        await update.message.reply_text(
+            text, reply_markup=reply_markup, parse_mode="Markdown"
+        )
+    return UPLOADING_PHOTOS
+
 async def handle_photo_upload_step(update: Update, context: ContextTypes.DEFAULT_TYPE):
     photos = context.user_data["property"].get("photos", [])
+    limit = get_photo_limit(context.user_data["property"].get("type"))
     finish_kb = InlineKeyboardMarkup([
         [InlineKeyboardButton("✅ تم الانتهاء", callback_data="photos_done")],
         CANCEL_BUTTON
     ])
 
     if update.message and update.message.photo:
-        if len(photos) >= 5:
-            await update.message.reply_text("⚠️ وصلت للحد الأقصى للصور (5 صور). اضغط [✅ تم الانتهاء] للمتابعة.", reply_markup=finish_kb)
+        if len(photos) >= limit:
+            await update.message.reply_text(
+                f"⚠️ وصلت للحد الأقصى لهذا النوع ({limit} صورة). "
+                "اضغط [✅ تم الانتهاء] للمتابعة.",
+                reply_markup=finish_kb
+            )
             return UPLOADING_PHOTOS
         file_id = update.message.photo[-1].file_id
         photos.append(file_id)
         context.user_data["property"]["photos"] = photos
-        await update.message.reply_text(f"✅ تم استلام الصورة ({len(photos)}/5). أرسل المزيد أو اضغط [✅ تم الانتهاء].", reply_markup=finish_kb)
+        await update.message.reply_text(
+            f"✅ تم استلام الصورة ({len(photos)}/{limit}). أرسل المزيد أو اضغط [✅ تم الانتهاء].",
+            reply_markup=finish_kb
+        )
         return UPLOADING_PHOTOS
 
     if update.message and update.message.text:
@@ -338,7 +397,7 @@ async def show_preview(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"🏡 *النوع:* {type_labels.get(prop.get('type'), prop.get('type'))}\n"
         f"📐 *المساحة:* {format_number(prop.get('area'))} م²\n"
         f"📍 *المنطقة:* {prop.get('location')}\n"
-        f"💰 *السعر:* {format_number(prop.get('price'))} ريال\n"
+        f"💰 *السعر:* {prop.get('price_text') or (format_number(prop.get('price')) + ' ريال')}\n"
         f"📸 *عدد الصور:* {len(prop.get('photos', []))}"
     )
 
@@ -453,6 +512,7 @@ def get_add_property_handler():
             ],
             ENTERING_PRICE: [
                 *common_handlers,
+                CallbackQueryHandler(handle_price_on_request, pattern="^price_on_request$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, handle_price_input)
             ],
             UPLOADING_PHOTOS: [
